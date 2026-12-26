@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "TutorSession": {
+      "title": "TutorSession",
+      "description": "A Socratic STEM tutoring session owned by a student, tracking the problem statement, subject, current step, student attempt count, and solved status.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owning student."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Short descriptive title of the STEM problem."
+        },
+        "subject": {
+          "type": "string",
+          "enum": ["calculus", "physics", "chemistry"],
+          "description": "STEM discipline of the problem."
+        },
+        "problemText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Typed or transcribed problem statement."
+        },
+        "hasUploadedImage": {
+          "type": "boolean",
+          "description": "Whether the student attached a photo of the problem."
+        },
+        "currentStep": {
+          "type": "integer",
+          "description": "Current 1-indexed Socratic guidance step."
+        },
+        "attemptsCount": {
+          "type": "integer",
+          "description": "Number of substantive student attempts submitted in this session."
+        },
+        "revealUnlocked": {
+          "type": "boolean",
+          "description": "Whether the 3-try threshold has been reached to unlock solution reveal."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "solved"],
+          "description": "Session lifecycle status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when session was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when session was last updated."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "title",
+        "subject",
+        "problemText",
+        "hasUploadedImage",
+        "currentStep",
+        "attemptsCount",
+        "revealUnlocked",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TutorMessage": {
+      "title": "TutorMessage",
+      "description": "A single Socratic turn (student attempt, tutor hint, nudge, checkpoint, or final worked reveal) inside a tutoring session.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owning student."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent TutorSession document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "tutor"],
+          "description": "Author role of the message."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["problem", "attempt", "hint", "nudge", "reveal", "checkpoint"],
+          "description": "Pedagogical turn classification."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000,
+          "description": "Markdown and LaTeX message content."
+        },
+        "stepNumber": {
+          "type": "integer",
+          "description": "Step number associated with this turn."
+        },
+        "reasoningSummary": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Optional non-spoiling outline of tutor reasoning."
+        },
+        "diagramRefs": {
+          "type": "array",
+          "description": "Bounded list (max 4) of compact diagram prompt specifications for regeneration and cross-device sync."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was recorded."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "sessionId",
+        "role",
+        "kind",
+        "content",
+        "stepNumber",
+        "reasoningSummary",
+        "diagramRefs",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": {
+        "$ref": "TutorSession"
+      },
+      "description": "Private tutoring sessions owned by the authenticated student."
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "TutorMessage"
+      },
+      "description": "Ordered Socratic dialogue messages and diagram specs belonging to a tutoring session."
+    }
+  }
+}

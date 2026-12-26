@@ -1,0 +1,6 @@
+{
+  "name": "Socratica — Socratic STEM Homework Tutor",
+  "description": "A Socratic STEM homework tutor for calculus, physics, and chemistry that guides students one step at a time with high-resolution step diagrams and cross-device synced study history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,236 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidSubject(val) {
+      return val is string && (val == 'calculus' || val == 'physics' || val == 'chemistry');
+    }
+
+    function isValidStatus(val) {
+      return val is string && (val == 'active' || val == 'solved');
+    }
+
+    function isValidRole(val) {
+      return val is string && (val == 'student' || val == 'tutor');
+    }
+
+    function isValidKind(val) {
+      return val is string && (
+        val == 'problem' ||
+        val == 'attempt' ||
+        val == 'hint' ||
+        val == 'nudge' ||
+        val == 'reveal' ||
+        val == 'checkpoint'
+      );
+    }
+
+    function isValidDiagramRef(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'label', 'diagramType', 'prompt', 'caption'])
+        && item.keys().hasOnly(['id', 'label', 'diagramType', 'prompt', 'caption'])
+        && isValidId(item.id)
+        && item.label is string && item.label.size() >= 1 && item.label.size() <= 120
+        && item.diagramType is string && item.diagramType.size() >= 1 && item.diagramType.size() <= 60
+        && item.prompt is string && item.prompt.size() >= 1 && item.prompt.size() <= 2000
+        && item.caption is string && item.caption.size() >= 1 && item.caption.size() <= 400;
+    }
+
+    // Pillar 2: Validation Blueprint for TutorSession
+    function isValidSession(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid', 'title', 'subject', 'problemText', 'hasUploadedImage',
+          'currentStep', 'attemptsCount', 'revealUnlocked', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'title', 'subject', 'problemText', 'hasUploadedImage',
+          'currentStep', 'attemptsCount', 'revealUnlocked', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && isValidSubject(data.subject)
+        && data.problemText is string && data.problemText.size() >= 1 && data.problemText.size() <= 4000
+        && data.hasUploadedImage is bool
+        && data.currentStep is int && data.currentStep >= 1 && data.currentStep <= 50
+        && data.attemptsCount is int && data.attemptsCount >= 0 && data.attemptsCount <= 200
+        && data.revealUnlocked is bool
+        && (data.revealUnlocked == false || data.attemptsCount >= 3)
+        && isValidStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Pillar 2 & 5: Validation Blueprint for TutorMessage (total array guard on all 4 slots)
+    function isValidMessage(data, userId, sessionId) {
+      return data.keys().hasAll([
+          'ownerUid', 'sessionId', 'role', 'kind', 'content',
+          'stepNumber', 'reasoningSummary', 'diagramRefs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'sessionId', 'role', 'kind', 'content',
+          'stepNumber', 'reasoningSummary', 'diagramRefs', 'createdAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.ownerUid == userId
+        && isValidId(data.sessionId)
+        && data.sessionId == sessionId
+        && isValidRole(data.role)
+        && isValidKind(data.kind)
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 12000
+        && data.stepNumber is int && data.stepNumber >= 1 && data.stepNumber <= 50
+        && data.reasoningSummary is string && data.reasoningSummary.size() <= 2000
+        && data.diagramRefs is list && data.diagramRefs.size() <= 4
+        && (data.diagramRefs.size() < 1 || isValidDiagramRef(data.diagramRefs[0]))
+        && (data.diagramRefs.size() < 2 || isValidDiagramRef(data.diagramRefs[1]))
+        && (data.diagramRefs.size() < 3 || isValidDiagramRef(data.diagramRefs[2]))
+        && (data.diagramRefs.size() < 4 || isValidDiagramRef(data.diagramRefs[3]))
+        && data.createdAt is timestamp;
+    }
+
+    // Tutor Sessions Collection
+    match /users/{userId}/sessions/{sessionId} {
+      allow get: if isSignedIn()
+        && isValidId(userId)
+        && isValidId(sessionId)
+        && isOwner(userId)
+        && existing().ownerUid == request.auth.uid;
+
+      allow list: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(sessionId)
+        && isOwner(userId)
+        && isValidSession(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(sessionId)
+        && isOwner(userId)
+        && isValidSession(incoming(), userId)
+        && existing().ownerUid == request.auth.uid
+        && existing().status != 'solved'
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().subject == existing().subject
+        && incoming().problemText == existing().problemText
+        && incoming().hasUploadedImage == existing().hasUploadedImage
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Rename session title
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']) ||
+          // Action 2: Progress through Socratic steps and attempts
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentStep', 'attemptsCount', 'revealUnlocked', 'status', 'updatedAt'
+            ])
+            && incoming().attemptsCount >= existing().attemptsCount
+            && incoming().currentStep >= existing().currentStep
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(sessionId)
+        && isOwner(userId)
+        && existing().ownerUid == request.auth.uid;
+
+      // Messages Subcollection (Pillar 1: Master Gate Relational Sync)
+      match /messages/{messageId} {
+        function parentSessionExistsAndOwned() {
+          return exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId))
+            && get(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data.ownerUid == request.auth.uid;
+        }
+
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && existing().ownerUid == request.auth.uid
+          && parentSessionExistsAndOwned();
+
+        allow list: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isOwner(userId)
+          && resource.data.ownerUid == request.auth.uid
+          && parentSessionExistsAndOwned();
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && isValidMessage(incoming(), userId, sessionId)
+          && incoming().createdAt == request.time
+          && parentSessionExistsAndOwned();
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && isValidMessage(incoming(), userId, sessionId)
+          && existing().ownerUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().sessionId == existing().sessionId
+          && incoming().role == existing().role
+          && incoming().kind == existing().kind
+          && incoming().content == existing().content
+          && incoming().stepNumber == existing().stepNumber
+          && incoming().reasoningSummary == existing().reasoningSummary
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['diagramRefs'])
+          && parentSessionExistsAndOwned();
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && existing().ownerUid == request.auth.uid
+          && parentSessionExistsAndOwned();
+      }
+    }
+  }
+}
